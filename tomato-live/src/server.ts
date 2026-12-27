@@ -122,7 +122,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 }
 
 try {
-  await app.listen({ port: env.PORT, host: env.HOST });
+  await app.listen({ port: Number(env.PORT) || 3000, host: env.HOST });
 } catch (err) {
   app.log.error(err);
   await app.close();

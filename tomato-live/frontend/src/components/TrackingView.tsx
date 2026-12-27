@@ -14,7 +14,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { useTomatoStore } from '../store/useTomatoStore';
-import { CITY_CENTER, RESTAURANTS } from '../data/catalog';
+import { CITY_CENTER } from '../data/catalog';
 import type { OrderStatus, SupportResponse } from '../types';
 
 const STEPS: { status: OrderStatus; label: string }[] = [
@@ -27,6 +27,7 @@ const STEPS: { status: OrderStatus; label: string }[] = [
 
 export function TrackingView() {
   const {
+    restaurants,
     orders,
     trackedOrder,
     setTrackedOrderId,
@@ -53,7 +54,7 @@ export function TrackingView() {
   >([]);
 
   const restLoc =
-    RESTAURANTS.find((r) => r.id === trackedOrder?.restaurant_id)?.location ?? CITY_CENTER;
+    restaurants.find((r) => r.id === trackedOrder?.restaurant_id)?.location ?? CITY_CENTER;
   const custLoc = trackedOrder
     ? { lat: trackedOrder.delivery_lat, lng: trackedOrder.delivery_lng }
     : { lat: CITY_CENTER.lat + 0.014, lng: CITY_CENTER.lng + 0.014 };
@@ -241,14 +242,19 @@ export function TrackingView() {
               </p>
             </div>
 
-            {trackedOrder.payment_status !== 'SUCCEEDED' && trackedOrder.status === 'PLACED' && (
+            {mode === 'demo' && trackedOrder.payment_status !== 'SUCCEEDED' && trackedOrder.status === 'PLACED' && (
               <button
-                onClick={() => void simulatePayment(trackedOrder.id, trackedOrder.total)}
+                onClick={() => void simulatePayment(trackedOrder.id)}
                 className="flex items-center gap-2 rounded-xl bg-tomato-500 px-4 py-2.5 text-xs font-bold text-white shadow-float transition hover:bg-tomato-600"
               >
                 <CreditCard className="h-4 w-4" />
-                Send Signed Payment Webhook
+                Simulate Successful Payment
               </button>
+            )}
+            {mode === 'live' && trackedOrder.payment_status !== 'SUCCEEDED' && trackedOrder.status === 'PLACED' && (
+              <span className="rounded-xl bg-amber-400/15 px-4 py-2.5 text-xs text-amber-100">
+                Waiting for payment provider confirmation
+              </span>
             )}
           </div>
 

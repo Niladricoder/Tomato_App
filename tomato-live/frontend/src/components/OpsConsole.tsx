@@ -1,6 +1,9 @@
 import { Activity, AlertTriangle, Server, ShieldCheck, Users } from 'lucide-react';
 import { useTomatoStore } from '../store/useTomatoStore';
 
+const isUuid = (value: string) =>
+  /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value);
+
 export function OpsConsole() {
   const {
     mode,
@@ -15,6 +18,13 @@ export function OpsConsole() {
   } = useTomatoStore();
 
   const summary = getDelaySummary();
+  const liveActorsReady =
+    actors.customers.length > 0 &&
+    actors.restaurants.length > 0 &&
+    actors.riders.length > 0 &&
+    [...actors.customers, ...actors.restaurants, ...actors.riders].every((actor) =>
+      isUuid(actor.id),
+    );
 
   return (
     <div className="mx-auto max-w-6xl px-4 pb-20 pt-24 sm:px-6 lg:px-8">
@@ -51,6 +61,11 @@ export function OpsConsole() {
           <p className="mt-2 text-xs text-muted">
             Targets <code className="rounded bg-neutral-100 px-1.5 py-0.5">/api/*</code> (proxied to{' '}
             <code className="rounded bg-neutral-100 px-1.5 py-0.5">http://localhost:3000</code> in dev).
+          </p>
+          <p className="mt-2 text-xs text-muted">
+            {mode === 'live' && liveActorsReady
+              ? 'Backend actors are loaded. Test actor provisioning is for evaluation environments, not production user onboarding.'
+              : 'Live ordering requires backend-issued UUIDs and tokens; demo actors are never sent to the API.'}
           </p>
 
           <div className="mt-4 flex flex-wrap gap-2">
@@ -95,7 +110,7 @@ export function OpsConsole() {
             <Users className="h-5 w-5 text-tomato-500" /> Eval Actors Hook
           </h2>
           <p className="mt-2 text-xs text-muted">
-            Calls <code className="rounded bg-neutral-100 px-1.5 py-0.5">POST /api/eval/actors</code> and seeds initial rider GPS pings into Redis GEO.
+            Test-only: calls <code className="rounded bg-neutral-100 px-1.5 py-0.5">POST /api/eval/actors</code> and seeds initial rider GPS pings into Redis GEO. Requires <code>ENABLE_EVAL_HOOKS=true</code>.
           </p>
           <div className="mt-3 flex gap-4 text-xs font-semibold text-ink">
             <span>Customers: {actors.customers.length}</span>
@@ -103,10 +118,10 @@ export function OpsConsole() {
             <span>Riders: {actors.riders.length}</span>
           </div>
           <button
-            onClick={() => void provisionEvalActors({ riders: 4, restaurants: 2, customers: 2, capacity: 2 })}
+            onClick={() => void provisionEvalActors({ riders: 4, restaurants: 6, customers: 2, capacity: 2 })}
             className="mt-4 w-full rounded-xl bg-tomato-500 py-2.5 text-xs font-bold text-white shadow-float transition hover:bg-tomato-600"
           >
-            Provision Test Actors (4 Riders, 2 Kitchens, 2 Customers)
+            Provision Test Actors (4 Riders, 6 Kitchens, 2 Customers)
           </button>
         </div>
       </div>

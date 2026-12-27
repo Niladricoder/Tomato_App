@@ -3,6 +3,7 @@ import { useTomatoStore } from '../store/useTomatoStore';
 
 export function RestaurantPortal() {
   const {
+    mode,
     orders,
     actors,
     activeRestaurantId,
@@ -99,22 +100,32 @@ export function RestaurantPortal() {
               </div>
 
               <div className="mt-4 flex flex-wrap gap-2">
-                {order.status === 'PLACED' && order.payment_status !== 'SUCCEEDED' && (
+                {mode === 'demo' && order.status === 'PLACED' && order.payment_status !== 'SUCCEEDED' && (
                   <button
-                    onClick={() => void simulatePayment(order.id, order.total)}
+                    onClick={() => void simulatePayment(order.id)}
                     className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
                   >
-                    <CreditCard className="h-3.5 w-3.5" /> Pay Webhook
+                    <CreditCard className="h-3.5 w-3.5" /> Simulate Payment
                   </button>
                 )}
+                {mode === 'live' && order.status === 'PLACED' && order.payment_status !== 'SUCCEEDED' && (
+                  <p className="w-full rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                    Waiting for a payment provider to confirm payment.
+                  </p>
+                )}
 
-                {order.status === 'PLACED' && (
+                {order.status === 'PLACED' && order.payment_status === 'SUCCEEDED' && (
                   <button
                     onClick={() => void transitionOrder(order.id, 'ACCEPTED', 'restaurant')}
                     className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-ink px-3 py-2 text-xs font-bold text-white transition hover:bg-neutral-800"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" /> Accept Order
                   </button>
+                )}
+                {mode === 'demo' && order.status === 'PLACED' && order.payment_status !== 'SUCCEEDED' && (
+                  <p className="w-full rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                    Order acceptance is locked until payment succeeds.
+                  </p>
                 )}
 
                 {order.status === 'ACCEPTED' && (

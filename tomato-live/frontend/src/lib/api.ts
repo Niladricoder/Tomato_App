@@ -8,11 +8,8 @@ import type {
   OrderStatus,
   SupportResponse,
 } from '../types';
-import { signWebhookHeaderBrowser } from './hmac';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? '';
-export const DEFAULT_WEBHOOK_SECRET =
-  (import.meta.env.VITE_WEBHOOK_SECRET as string | undefined) ?? 'whsec_aiopen_r2_test';
 
 function resolveUrl(path: string): string {
   // In local Vite dev, relative paths hit the proxy cleanly; in production use VITE_API_URL if set.
@@ -58,6 +55,7 @@ export const tomatoApi = {
   provisionActors: (params: {
     riders: number;
     restaurants: number;
+    restaurant_names: string[];
     customers: number;
     near: LatLng;
     rider_capacity?: number;
@@ -100,29 +98,6 @@ export const tomatoApi = {
       headers: { authorization: `Bearer ${token}` },
       body: JSON.stringify({ status, ...(reason ? { reason } : {}) }),
     }),
-
-  sendPaymentWebhook: async (params: {
-    orderId: string;
-    amount: number;
-    type?: 'payment.succeeded' | 'payment.failed';
-    eventId?: string;
-    secret?: string;
-  }) => {
-    const rawBody = JSON.stringify({
-      id: params.eventId ?? `evt_${crypto.randomUUID()}`,
-      type: params.type ?? 'payment.succeeded',
-      data: { order_id: params.orderId, amount: params.amount },
-    });
-    const sig = await signWebhookHeaderBrowser(params.secret ?? DEFAULT_WEBHOOK_SECRET, rawBody);
-    return request<{ received: boolean; duplicate: boolean; payment_status: string }>(
-      '/api/payments/webhook',
-      {
-        method: 'POST',
-        headers: { 'x-signature': sig },
-        body: rawBody,
-      },
-    );
-  },
 
   sendRiderLocation: (token: string, riderId: string, loc: LatLng & { speed_kmh?: number }) =>
     request<{ ok: boolean; status: string; active_orders: number }>(`/api/riders/${riderId}/location`, {

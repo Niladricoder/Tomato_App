@@ -75,6 +75,7 @@ export interface ActorBundle {
 export interface OfferItem {
   offer_id: string;
   order_id: string;
+  offered_at?: string;
   expires_at?: string;
   distance_km?: number | null;
   is_batched?: boolean;

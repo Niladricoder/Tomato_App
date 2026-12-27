@@ -38,7 +38,7 @@ services:
     environment:
       PORT: "3000"
       HOST: "0.0.0.0"
-      NODE_ENV: production
+      NODE_ENV: development
       RUN_WORKER: "false"
       DATABASE_URL: postgres://tomato:tomato@postgres:5432/tomato_live
       REDIS_URL: redis://redis:6379
@@ -57,7 +57,7 @@ services:
     restart: unless-stopped
     command: ["node", "dist/worker.js"]
     environment:
-      NODE_ENV: production
+      NODE_ENV: development
       DATABASE_URL: postgres://tomato:tomato@postgres:5432/tomato_live
       REDIS_URL: redis://redis:6379
       JWT_SECRET: local-dev-jwt-secret-change-in-production

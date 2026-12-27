@@ -15,6 +15,7 @@ import { CITY_CENTER } from '../data/catalog';
 
 export function CartDrawer() {
   const {
+    mode,
     cart,
     cartOpen,
     setCartOpen,
@@ -25,21 +26,42 @@ export function CartDrawer() {
     placeOrder,
     simulatePayment,
     setActiveTab,
+    notify,
   } = useTomatoStore();
 
   const [idempotencyKey, setIdempotencyKey] = useState(() => `idem-${crypto.randomUUID().slice(0, 12)}`);
   const [submitting, setSubmitting] = useState(false);
+  const [deliveryLat, setDeliveryLat] = useState('');
+  const [deliveryLng, setDeliveryLng] = useState('');
+  const parsedLat = Number(deliveryLat);
+  const parsedLng = Number(deliveryLng);
+  const hasDeliveryLocation =
+    deliveryLat.trim() !== '' &&
+    deliveryLng.trim() !== '' &&
+    Number.isFinite(parsedLat) &&
+    parsedLat >= -90 &&
+    parsedLat <= 90 &&
+    Number.isFinite(parsedLng) &&
+    parsedLng >= -180 &&
+    parsedLng <= 180;
 
   const handleCheckout = async (payImmediately: boolean) => {
+    if (mode === 'live' && !hasDeliveryLocation) {
+      notify('error', 'Delivery location required', 'Enter valid latitude/longitude or use your current location.');
+      return;
+    }
+
     setSubmitting(true);
     try {
       const order = await placeOrder(
-        { lat: CITY_CENTER.lat + 0.015, lng: CITY_CENTER.lng + 0.014 },
+        mode === 'demo'
+          ? { lat: CITY_CENTER.lat + 0.015, lng: CITY_CENTER.lng + 0.014 }
+          : { lat: parsedLat, lng: parsedLng },
         idempotencyKey,
       );
       if (order) {
-        if (payImmediately) {
-          await simulatePayment(order.id, order.total, 'payment.succeeded');
+        if (payImmediately && mode === 'demo') {
+          await simulatePayment(order.id, 'payment.succeeded');
         }
         setIdempotencyKey(`idem-${crypto.randomUUID().slice(0, 12)}`);
         setActiveTab('track');
@@ -47,6 +69,21 @@ export function CartDrawer() {
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const useCurrentLocation = () => {
+    if (!navigator.geolocation) {
+      notify('error', 'Location unavailable', 'This browser does not support geolocation.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setDeliveryLat(String(coords.latitude));
+        setDeliveryLng(String(coords.longitude));
+      },
+      (error) => notify('error', 'Could not get location', error.message),
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
   };
 
   return (
@@ -157,7 +194,49 @@ export function CartDrawer() {
                     />
                   </div>
 
-                  {cartRestaurant && cartRestaurant.surgeMultiplier > 1.0 && (
+                  {mode === 'live' ? (
+                    <div className="space-y-2 rounded-2xl border border-neutral-200 bg-neutral-50 p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-neutral-700">Delivery coordinates</span>
+                        <button
+                          type="button"
+                          onClick={useCurrentLocation}
+                          className="text-[11px] font-bold text-tomato-600 hover:underline"
+                        >
+                          Use my location
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          aria-label="Delivery latitude"
+                          type="number"
+                          min="-90"
+                          max="90"
+                          step="any"
+                          value={deliveryLat}
+                          onChange={(event) => setDeliveryLat(event.target.value)}
+                          placeholder="Latitude"
+                          className="w-full rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          aria-label="Delivery longitude"
+                          type="number"
+                          min="-180"
+                          max="180"
+                          step="any"
+                          value={deliveryLng}
+                          onChange={(event) => setDeliveryLng(event.target.value)}
+                          placeholder="Longitude"
+                          className="w-full rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                      <p className="text-[11px] text-muted">
+                        Live orders require a real delivery location. Payment provider integration is not configured.
+                      </p>
+                    </div>
+                  ) : null}
+
+                  {mode === 'demo' && cartRestaurant && cartRestaurant.surgeMultiplier > 1.0 && (
                     <div className="flex items-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
                       <Flame className="h-4 w-4 text-amber-500" />
                       Surge zone ({cartRestaurant.surgeMultiplier}x) — priority BullMQ dispatch enabled
@@ -175,11 +254,11 @@ export function CartDrawer() {
 
                   <button
                     disabled={submitting}
-                    onClick={() => void handleCheckout(true)}
+                    onClick={() => void handleCheckout(mode === 'demo')}
                     className="flex w-full items-center justify-center gap-2 rounded-xl bg-tomato-500 py-3 text-sm font-bold text-white shadow-float transition hover:bg-tomato-600 disabled:opacity-60"
                   >
                     <ShieldCheck className="h-4 w-4" />
-                    Place Order &amp; Pay (HMAC Webhook)
+                    {mode === 'demo' ? 'Place Order & Pay (Demo)' : 'Place Order (Payment Pending)'}
                   </button>
 
                   <div className="flex gap-2">
@@ -188,7 +267,7 @@ export function CartDrawer() {
                       onClick={() => void handleCheckout(false)}
                       className="flex-1 rounded-xl border border-neutral-300 bg-white py-2 text-xs font-bold text-neutral-700 transition hover:border-tomato-300 hover:text-tomato-600"
                     >
-                      Place Unpaid (Test M6 Gate)
+                      {mode === 'demo' ? 'Place Unpaid (Test)' : 'Place Order'}
                     </button>
                     <button
                       onClick={clearCart}

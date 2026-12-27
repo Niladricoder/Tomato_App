@@ -56,6 +56,45 @@ const envSchema = z.object({
 
   GEMINI_API_KEY: z.string().optional().default(''),
   GEMINI_MODEL: z.string().default('gemini-3.5-flash-lite'),
+}).superRefine((env, ctx) => {
+  if (env.NODE_ENV !== 'production') return;
+
+  if (
+    !process.env.JWT_SECRET?.trim() ||
+    env.JWT_SECRET === 'dev-tomato-live-jwt-secret-change-in-prod' ||
+    env.JWT_SECRET === 'change-me-to-a-long-random-secret-in-production' ||
+    env.JWT_SECRET.length < 32
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['JWT_SECRET'],
+      message: 'JWT_SECRET must be explicitly configured with at least 32 characters in production',
+    });
+  }
+  if (
+    !process.env.WEBHOOK_SECRET?.trim() ||
+    env.WEBHOOK_SECRET === 'whsec_aiopen_r2_test'
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['WEBHOOK_SECRET'],
+      message: 'WEBHOOK_SECRET must be explicitly configured with a production secret',
+    });
+  }
+  if (/localhost|127\.0\.0\.1/i.test(env.DATABASE_URL)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['DATABASE_URL'],
+      message: 'DATABASE_URL must point to the deployed database in production',
+    });
+  }
+  if (/localhost|127\.0\.0\.1/i.test(env.REDIS_URL)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['REDIS_URL'],
+      message: 'REDIS_URL must point to the deployed Redis service in production',
+    });
+  }
 });
 
 export type Env = z.infer<typeof envSchema>;

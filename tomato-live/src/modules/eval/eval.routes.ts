@@ -8,13 +8,22 @@ import { AppError } from '../../lib/errors.js';
 const evalActorsBodySchema = z.object({
   riders: z.number().int().min(0).max(500).default(0),
   restaurants: z.number().int().min(0).max(200).default(0),
+  restaurant_names: z.array(z.string().trim().min(1).max(120)).max(200).optional(),
   customers: z.number().int().min(0).max(500).default(0),
   near: z.object({
     lat: z.number().min(-90).max(90),
     lng: z.number().min(-180).max(180),
   }),
   rider_capacity: z.number().int().min(1).max(10).optional(),
-});
+}).refine(
+  (body) =>
+    body.restaurant_names === undefined ||
+    body.restaurant_names.length === body.restaurants,
+  {
+    path: ['restaurant_names'],
+    message: 'restaurant_names length must match restaurants',
+  },
+);
 
 /**
  * Exact automated evaluation test hook.
@@ -33,6 +42,11 @@ export async function evalRoutes(app: FastifyInstance): Promise<void> {
           properties: {
             riders: { type: 'integer', example: 10 },
             restaurants: { type: 'integer', example: 2 },
+            restaurant_names: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Optional display names for provisioned test restaurants',
+            },
             customers: { type: 'integer', example: 5 },
             near: {
               type: 'object',
@@ -58,7 +72,7 @@ export async function evalRoutes(app: FastifyInstance): Promise<void> {
 
       const created = await withTransaction(async (client) => {
         const riders: { id: string; capacity: number }[] = [];
-        const restaurants: { id: string }[] = [];
+        const restaurants: { id: string; name: string }[] = [];
         const customers: { id: string }[] = [];
 
         for (let i = 0; i < body.riders; i++) {
@@ -83,11 +97,12 @@ export async function evalRoutes(app: FastifyInstance): Promise<void> {
             [`eval-restaurant-${i + 1}`],
           );
           const id = rows[0].id;
+          const name = body.restaurant_names?.[i] ?? `Eval Kitchen ${i + 1}`;
           await client.query(
             `INSERT INTO restaurants (id, name, lat, lng) VALUES ($1, $2, $3, $4)`,
-            [id, `Eval Kitchen ${i + 1}`, jitterLat, jitterLng],
+            [id, name, jitterLat, jitterLng],
           );
-          restaurants.push({ id });
+          restaurants.push({ id, name });
         }
 
         for (let i = 0; i < body.customers; i++) {
@@ -112,6 +127,7 @@ export async function evalRoutes(app: FastifyInstance): Promise<void> {
         Promise.all(
           created.restaurants.map(async (r) => ({
             id: r.id,
+            name: r.name,
             token: await signToken({ sub: r.id, role: 'restaurant' }),
           })),
         ),

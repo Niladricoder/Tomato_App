@@ -22,6 +22,7 @@ export interface RiderLocationInput {
 export interface RiderOfferItem {
   offer_id: string;
   order_id: string;
+  offered_at: string;
   expires_at: string;
   distance_km: number | null;
   is_batched: boolean;
@@ -134,11 +135,12 @@ export async function getActiveOffersForRider(riderId: string): Promise<RiderOff
   const { rows } = await getPool().query<{
     id: string;
     order_id: string;
+    offered_at: Date;
     expires_at: Date;
     distance_km: number | null;
     is_batched: boolean;
   }>(
-    `SELECT id, order_id, expires_at, distance_km, is_batched
+    `SELECT id, order_id, offered_at, expires_at, distance_km, is_batched
      FROM dispatch_offers
      WHERE rider_id = $1
        AND status = 'PENDING'
@@ -150,6 +152,7 @@ export async function getActiveOffersForRider(riderId: string): Promise<RiderOff
   return rows.map((r) => ({
     offer_id: r.id,
     order_id: r.order_id,
+    offered_at: r.offered_at.toISOString(),
     expires_at: r.expires_at.toISOString(),
     distance_km: r.distance_km !== null ? Number(r.distance_km) : null,
     is_batched: r.is_batched,

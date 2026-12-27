@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Bike,
   CheckCircle2,
@@ -24,10 +24,16 @@ export function RiderConsole() {
     acceptRiderOffer,
     transitionOrder,
     mode,
+    notify,
   } = useTomatoStore();
 
   const [autoPing, setAutoPing] = useState(false);
   const [nowMs, setNowMs] = useState(Date.now());
+  const riderLocationsRef = useRef(riderLocations);
+
+  useEffect(() => {
+    riderLocationsRef.current = riderLocations;
+  }, [riderLocations]);
 
   // Tick every second for 30s offer countdown bars
   useEffect(() => {
@@ -46,15 +52,34 @@ export function RiderConsole() {
   // Auto GPS ping every 5s when enabled
   useEffect(() => {
     if (!autoPing || !activeRiderId) return;
+    if (mode === 'live') {
+      if (!navigator.geolocation) {
+        notify('error', 'Location unavailable', 'This browser does not support geolocation.');
+        setAutoPing(false);
+        return;
+      }
+      const watchId = navigator.geolocation.watchPosition(
+        ({ coords }) => {
+          void sendRiderPing(activeRiderId, { lat: coords.latitude, lng: coords.longitude });
+        },
+        (error) => {
+          notify('error', 'Location permission required', error.message);
+          setAutoPing(false);
+        },
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 },
+      );
+      return () => navigator.geolocation.clearWatch(watchId);
+    }
+
     const t = window.setInterval(() => {
-      const curr = riderLocations[activeRiderId] ?? CITY_CENTER;
+      const curr = riderLocationsRef.current[activeRiderId] ?? CITY_CENTER;
       void sendRiderPing(activeRiderId, {
         lat: Number((curr.lat + (Math.random() - 0.5) * 0.0012).toFixed(5)),
         lng: Number((curr.lng + (Math.random() - 0.5) * 0.0012).toFixed(5)),
       });
     }, 5000);
     return () => window.clearInterval(t);
-  }, [autoPing, activeRiderId, riderLocations, sendRiderPing]);
+  }, [mode, autoPing, activeRiderId, sendRiderPing, notify]);
 
   const activeRider = actors.riders.find((r) => r.id === activeRiderId) ?? actors.riders[0];
   const offers = activeRider ? offersByRider[activeRider.id] ?? [] : [];
@@ -64,6 +89,28 @@ export function RiderConsole() {
     (o) => o.rider_id === activeRider?.id && (o.status === 'READY' || o.status === 'PICKED_UP'),
   );
   const currLoc = activeRider ? riderLocations[activeRider.id] : undefined;
+
+  const sendCurrentLocation = () => {
+    if (!activeRider) return;
+    if (mode === 'demo') {
+      void sendRiderPing(activeRider.id, {
+        lat: Number(((currLoc?.lat ?? CITY_CENTER.lat) + 0.001).toFixed(5)),
+        lng: Number(((currLoc?.lng ?? CITY_CENTER.lng) + 0.001).toFixed(5)),
+      });
+      return;
+    }
+    if (!navigator.geolocation) {
+      notify('error', 'Location unavailable', 'This browser does not support geolocation.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        void sendRiderPing(activeRider.id, { lat: coords.latitude, lng: coords.longitude });
+      },
+      (error) => notify('error', 'Location permission required', error.message),
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  };
 
   return (
     <div className="mx-auto max-w-6xl px-4 pb-20 pt-24 sm:px-6 lg:px-8">
@@ -131,13 +178,7 @@ export function RiderConsole() {
           <p className="text-xs font-bold uppercase tracking-wider text-muted">Location Heartbeat</p>
           <div className="mt-2 flex gap-2">
             <button
-              onClick={() =>
-                activeRider &&
-                void sendRiderPing(activeRider.id, {
-                  lat: Number(((currLoc?.lat ?? CITY_CENTER.lat) + 0.001).toFixed(5)),
-                  lng: Number(((currLoc?.lng ?? CITY_CENTER.lng) + 0.001).toFixed(5)),
-                })
-              }
+              onClick={sendCurrentLocation}
               className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-ink px-3 py-2 text-xs font-bold text-white hover:bg-neutral-800"
             >
               <Navigation className="h-3.5 w-3.5" /> Send Ping
@@ -171,7 +212,17 @@ export function RiderConsole() {
               {offers.map((offer) => {
                 const secsLeft = offer.expires_at
                   ? Math.max(0, Math.round((Date.parse(offer.expires_at) - nowMs) / 1000))
-                  : 30;
+                  : 0;
+                const totalDurationMs =
+                  offer.offered_at && offer.expires_at
+                    ? Date.parse(offer.expires_at) - Date.parse(offer.offered_at)
+                    : 1;
+                const remainingPercent = offer.expires_at
+                  ? Math.max(
+                      0,
+                      Math.min(100, ((Date.parse(offer.expires_at) - nowMs) / totalDurationMs) * 100),
+                    )
+                  : 0;
                 return (
                   <div
                     key={offer.offer_id}
@@ -198,7 +249,7 @@ export function RiderConsole() {
                     <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white">
                       <div
                         className="h-full rounded-full bg-tomato-500 transition-all duration-700"
-                        style={{ width: `${Math.min(100, (secsLeft / 30) * 100)}%` }}
+                        style={{ width: `${remainingPercent}%` }}
                       />
                     </div>
 

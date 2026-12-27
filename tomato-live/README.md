@@ -55,13 +55,15 @@ npm run dev
 
 ## Frontend (Zomato-Style React + Vite + Tailwind + Framer Motion)
 
-The web app lives in `frontend/` and connects directly to all backend APIs (SSE live tracking map with Leaflet, browser HMAC-SHA256 webhook signer, 30s rider dispatch console, restaurant kitchen portal, Ops eval actor provisioner, and grounded AI support chat). When the backend isn't running locally, it automatically runs in **Demo Mode** so you can explore the full experience immediately.
+The web app lives in `frontend/` and connects to the backend APIs (SSE live tracking map with Leaflet, 30s rider dispatch console, restaurant kitchen portal, Ops test-actor provisioner, and AI support chat). Demo payment simulation is local-only; live payment confirmation must come from a payment provider's signed server-to-server webhook.
 
 ```bash
 cd frontend
 npm install
 npm run dev      # http://localhost:5173 (proxies /api -> http://localhost:3000)
 ```
+
+Set `VITE_API_URL` to the backend origin when the frontend and API are deployed separately. Do not put webhook signing secrets in `VITE_*` variables: frontend environment values are public in the built JavaScript. Live test-actor provisioning requires `ENABLE_EVAL_HOOKS=true`; it is not a production user or restaurant onboarding system.
 
 ---
 
@@ -71,10 +73,10 @@ npm run dev      # http://localhost:5173 (proxies /api -> http://localhost:3000)
 | :--- | :--- | :--- |
 | `DATABASE_URL` | `postgres://tomato:tomato@localhost:5432/tomato_live` | PostgreSQL connection string |
 | `REDIS_URL` | `redis://localhost:6379` | Redis connection string |
-| `JWT_SECRET` | *(dev secret)* | HS256 JWT signing secret (min 16 chars) |
-| `WEBHOOK_SECRET` | `whsec_aiopen_r2_test` | HMAC-SHA256 payment webhook secret |
+| `JWT_SECRET` | *(dev secret)* | HS256 JWT signing secret (min 16 chars); a non-default secret is required in production |
+| `WEBHOOK_SECRET` | `whsec_aiopen_r2_test` | HMAC-SHA256 payment webhook secret; a non-default secret is required in production |
 | `WEBHOOK_TOLERANCE_SECONDS` | `300` | Replay window tolerance (±5 min) |
-| `ENABLE_EVAL_HOOKS` | `false` (`true` in `.env.example`) | Enables `POST /api/eval/actors` |
+| `ENABLE_EVAL_HOOKS` | `false` | Test-only actor provisioning endpoint; enable only in isolated evaluation environments |
 | `RUN_WORKER` | `true` | Embed BullMQ worker inside API process |
 | `OFFER_TIMEOUT_SECONDS` | `30` | Rider offer acceptance window |
 | `RIDER_OFFLINE_SECONDS` | `60` | Silence threshold before rider goes offline |

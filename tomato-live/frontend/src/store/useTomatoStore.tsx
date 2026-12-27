@@ -29,6 +29,7 @@ interface TomatoContextValue {
   setSearchQuery: (q: string) => void;
 
   actors: ActorBundle;
+  restaurants: RestaurantCatalogItem[];
   activeCustomerId: string;
   activeRestaurantId: string;
   activeRiderId: string;
@@ -58,7 +59,7 @@ interface TomatoContextValue {
   riderActiveCounts: Record<string, number>;
 
   placeOrder: (deliveryLocation: LatLng, idempotencyKey: string) => Promise<OrderDto | null>;
-  simulatePayment: (orderId: string, amount: number, type?: 'payment.succeeded' | 'payment.failed') => Promise<void>;
+  simulatePayment: (orderId: string, type?: 'payment.succeeded' | 'payment.failed') => Promise<void>;
   transitionOrder: (orderId: string, toStatus: OrderStatus, actorRole: 'restaurant' | 'rider' | 'customer' | 'admin') => Promise<void>;
   sendRiderPing: (riderId: string, loc: LatLng, speedKmh?: number) => Promise<void>;
   refreshRiderOffers: (riderId: string) => Promise<void>;
@@ -83,6 +84,10 @@ const DEMO_ACTORS: ActorBundle = {
     { id: 'demo-rider-3', token: 'demo-rider-3', capacity: 2, name: 'Rohan M. (Bike)' },
   ],
 };
+
+function isUuid(value: string): boolean {
+  return /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value);
+}
 
 function haversineKm(a: LatLng, b: LatLng): number {
   const toRad = (d: number) => (d * Math.PI) / 180;
@@ -113,7 +118,7 @@ function computeDemoEta(order: OrderDto, riderLoc?: LatLng): number {
 const TomatoContext = createContext<TomatoContextValue | null>(null);
 
 export function TomatoProvider({ children }: { children: React.ReactNode }) {
-  const [mode, setMode] = useState<'live' | 'demo'>('demo');
+  const [mode, setModeState] = useState<'live' | 'demo'>('demo');
   const [backendOnline, setBackendOnline] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>('discover');
   const [searchQuery, setSearchQuery] = useState('');
@@ -143,6 +148,87 @@ export function TomatoProvider({ children }: { children: React.ReactNode }) {
 
   const idempMapRef = useRef<Map<string, OrderDto>>(new Map());
   const eventSourceRef = useRef<EventSource | null>(null);
+  const demoOfferTimersRef = useRef<Map<string, number>>(new Map());
+  const demoOfferStartTimersRef = useRef<Set<number>>(new Set());
+
+  const setMode = useCallback(
+    (nextMode: 'live' | 'demo') => {
+      for (const timer of demoOfferTimersRef.current.values()) {
+        window.clearTimeout(timer);
+      }
+      demoOfferTimersRef.current.clear();
+      for (const timer of demoOfferStartTimersRef.current) {
+        window.clearTimeout(timer);
+      }
+      demoOfferStartTimersRef.current.clear();
+      idempMapRef.current.clear();
+
+      if (nextMode === 'live') {
+        setCart((currentCart) =>
+          currentCart.map((item) => {
+            const catalogItem = RESTAURANTS.find(
+              (restaurant) =>
+                restaurant.id === item.restaurantId ||
+                restaurant.name === item.restaurantName,
+            );
+            const actor = actors.restaurants.find(
+              (candidate) =>
+                candidate.name === catalogItem?.name && isUuid(candidate.id),
+            );
+            return actor ? { ...item, restaurantId: actor.id } : item;
+          }),
+        );
+        const backendActors = [
+          ...actors.customers,
+          ...actors.restaurants,
+          ...actors.riders,
+        ];
+        const hasBackendActors =
+          actors.customers.length > 0 &&
+          actors.restaurants.length > 0 &&
+          actors.riders.length > 0 &&
+          backendActors.every((actor) => isUuid(actor.id));
+        if (!hasBackendActors) {
+          setActors({ customers: [], restaurants: [], riders: [] });
+          setActiveCustomerId('');
+          setActiveRestaurantId('');
+          setActiveRiderId('');
+        }
+      } else {
+        setCart((currentCart) =>
+          currentCart.map((item) => {
+            const restaurant = RESTAURANTS.find(
+              (candidate) =>
+                candidate.name === item.restaurantName ||
+                candidate.id === item.restaurantId,
+            );
+            return restaurant ? { ...item, restaurantId: restaurant.id } : item;
+          }),
+        );
+        setActors(DEMO_ACTORS);
+        setActiveCustomerId(DEMO_ACTORS.customers[0].id);
+        setActiveRestaurantId(DEMO_ACTORS.restaurants[0].id);
+        setActiveRiderId(DEMO_ACTORS.riders[0].id);
+      }
+      setOrders([]);
+      setTrackedOrderId(null);
+      setOffersByRider({});
+      setRiderActiveCounts({});
+      setModeState(nextMode);
+    },
+    [actors.restaurants],
+  );
+
+  const restaurants = useMemo(() => {
+    if (mode === 'demo') return RESTAURANTS;
+    return actors.restaurants.flatMap((actor) => {
+      if (!isUuid(actor.id)) return [];
+      const catalogItem = RESTAURANTS.find(
+        (restaurant) => restaurant.name.toLowerCase() === actor.name?.toLowerCase(),
+      );
+      return catalogItem ? [{ ...catalogItem, id: actor.id }] : [];
+    });
+  }, [mode, actors.restaurants]);
 
   const notify = useCallback((type: ToastMessage['type'], title: string, message?: string) => {
     const id = crypto.randomUUID();
@@ -179,15 +265,73 @@ export function TomatoProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Probe backend once on load — auto-switch to live mode if Fastify server is reachable
+  const createDemoOffer = useCallback(
+    (orderId: string, alreadyTried: string[] = []) => {
+      const offerNext = (tried: string[]) => {
+        const rider = actors.riders.find(
+          (candidate) =>
+            !tried.includes(candidate.id) &&
+            (riderActiveCounts[candidate.id] ?? 0) < candidate.capacity,
+        );
+        if (!rider) {
+          notify('error', 'No rider available', 'The order remains READY; no eligible demo riders remain.');
+          return;
+        }
+
+        const offer: OfferItem = {
+          offer_id: `off-${crypto.randomUUID().slice(0, 8)}`,
+          order_id: orderId,
+          offered_at: new Date().toISOString(),
+          expires_at: new Date(Date.now() + 30_000).toISOString(),
+          distance_km: 1.2,
+          is_batched: (riderActiveCounts[rider.id] ?? 0) > 0,
+        };
+        setOffersByRider((previous) => ({
+          ...previous,
+          [rider.id]: [offer, ...(previous[rider.id] ?? [])],
+        }));
+        notify('info', 'Dispatch Offer Created', `30s offer sent to ${rider.name ?? rider.id}`);
+
+        const timer = window.setTimeout(() => {
+          demoOfferTimersRef.current.delete(offer.offer_id);
+          setOffersByRider((previous) => ({
+            ...previous,
+            [rider.id]: (previous[rider.id] ?? []).filter(
+              (pending) => pending.offer_id !== offer.offer_id,
+            ),
+          }));
+          offerNext([...tried, rider.id]);
+        }, 30_000);
+        demoOfferTimersRef.current.set(offer.offer_id, timer);
+      };
+
+      offerNext(alreadyTried);
+    },
+    [actors.riders, notify, riderActiveCounts],
+  );
+
+  // Probe backend availability without switching modes or using demo actors against the API.
   useEffect(() => {
     void checkBackendHealth().then((online) => {
       if (online) {
-        setMode('live');
-        notify('info', 'Connected to live backend', 'Fastify API detected at /health');
+        notify('info', 'Backend is available', 'Choose Live API Mode and provision backend test actors before ordering.');
       }
     });
   }, [checkBackendHealth, notify]);
+
+  useEffect(
+    () => () => {
+      for (const timer of demoOfferTimersRef.current.values()) {
+        window.clearTimeout(timer);
+      }
+      demoOfferTimersRef.current.clear();
+      for (const timer of demoOfferStartTimersRef.current) {
+        window.clearTimeout(timer);
+      }
+      demoOfferStartTimersRef.current.clear();
+    },
+    [],
+  );
 
   // Seed one lively active order in Demo mode so Track Live is immediately exciting!
   useEffect(() => {
@@ -297,7 +441,7 @@ export function TomatoProvider({ children }: { children: React.ReactNode }) {
       eventSourceRef.current.close();
       eventSourceRef.current = null;
     }
-    if (mode !== 'live' || !trackedOrderId) return;
+    if (mode !== 'live' || !trackedOrderId || !isUuid(trackedOrderId)) return;
     const customer = actors.customers.find((c) => c.id === activeCustomerId) ?? actors.customers[0];
     if (!customer) return;
 
@@ -381,35 +525,44 @@ export function TomatoProvider({ children }: { children: React.ReactNode }) {
   const cartTotal = useMemo(() => cart.reduce((sum, c) => sum + c.item.price * c.qty, 0), [cart]);
   const cartCount = useMemo(() => cart.reduce((sum, c) => sum + c.qty, 0), [cart]);
   const cartRestaurant = useMemo(
-    () => (cart.length > 0 ? RESTAURANTS.find((r) => r.id === cart[0].restaurantId) ?? null : null),
-    [cart],
+    () => (cart.length > 0 ? restaurants.find((r) => r.id === cart[0].restaurantId) ?? null : null),
+    [cart, restaurants],
   );
 
   const provisionEvalActors = useCallback(
-    async (count = { riders: 4, restaurants: 2, customers: 2, capacity: 2 }) => {
+    async (count = { riders: 4, restaurants: RESTAURANTS.length, customers: 2, capacity: 2 }) => {
       if (mode === 'demo') {
         notify('info', 'Demo mode active', 'Pre-loaded demo customers, restaurants & riders are ready');
         return;
       }
       try {
+        const restaurantCatalog = RESTAURANTS.slice(0, Math.min(count.restaurants, RESTAURANTS.length));
         const bundle = await tomatoApi.provisionActors({
           riders: count.riders,
-          restaurants: count.restaurants,
+          restaurants: restaurantCatalog.length,
+          restaurant_names: restaurantCatalog.map((restaurant) => restaurant.name),
           customers: count.customers,
           near: CITY_CENTER,
           rider_capacity: count.capacity,
         });
         const decorated: ActorBundle = {
           riders: bundle.riders.map((r, i) => ({ ...r, name: `Rider ${i + 1} (cap ${r.capacity})` })),
-          restaurants: bundle.restaurants.map((r, i) => ({
-            ...r,
-            name: RESTAURANTS[i % RESTAURANTS.length]?.name ?? `Kitchen ${i + 1}`,
-          })),
+          restaurants: bundle.restaurants,
           customers: bundle.customers.map((c, i) => ({ ...c, name: `Customer ${i + 1}` })),
         };
         setActors(decorated);
+        setCart((currentCart) =>
+          currentCart.map((item) => {
+            const actor = decorated.restaurants.find((candidate) => candidate.name === item.restaurantName);
+            return actor ? { ...item, restaurantId: actor.id } : item;
+          }),
+        );
         if (decorated.customers[0]) setActiveCustomerId(decorated.customers[0].id);
-        if (decorated.restaurants[0]) setActiveRestaurantId(decorated.restaurants[0].id);
+        const selectedRestaurant = decorated.restaurants.find(
+          (restaurant) => restaurant.name === cart[0]?.restaurantName,
+        );
+        if (selectedRestaurant) setActiveRestaurantId(selectedRestaurant.id);
+        else if (decorated.restaurants[0]) setActiveRestaurantId(decorated.restaurants[0].id);
         if (decorated.riders[0]) setActiveRiderId(decorated.riders[0].id);
 
         // Immediately seed initial GPS pings so Redis GEO has online riders!
@@ -432,7 +585,7 @@ export function TomatoProvider({ children }: { children: React.ReactNode }) {
         notify('error', 'Provision failed', err instanceof Error ? err.message : 'Enable ENABLE_EVAL_HOOKS=true on backend');
       }
     },
-    [mode, notify],
+    [mode, cart, notify],
   );
 
   const placeOrder = useCallback(
@@ -443,9 +596,15 @@ export function TomatoProvider({ children }: { children: React.ReactNode }) {
 
       if (mode === 'live') {
         const customer = actors.customers.find((c) => c.id === activeCustomerId);
-        const restaurant = actors.restaurants.find((r) => r.id === activeRestaurantId) ?? actors.restaurants[0];
-        if (!customer || !restaurant) {
-          notify('error', 'Provision actors first', 'Open Ops tab and click Provision Eval Actors');
+        const restaurantId = cart[0]?.restaurantId;
+        const restaurant = actors.restaurants.find((r) => r.id === restaurantId);
+        if (
+          !customer ||
+          !isUuid(customer.id) ||
+          !restaurant ||
+          !isUuid(restaurant.id)
+        ) {
+          notify('error', 'Live actors required', 'Open Ops, enable Live API Mode, and provision backend test actors before ordering.');
           setActiveTab('ops');
           return null;
         }
@@ -462,7 +621,11 @@ export function TomatoProvider({ children }: { children: React.ReactNode }) {
           setTrackedOrderId(order.id);
           setCart([]);
           setCartOpen(false);
-          notify('success', 'Order placed (PLACED)', `Total ₹${order.total} — send payment webhook before accepting`);
+          notify(
+            'success',
+            'Order placed (PLACED)',
+            `Total ₹${order.total} — waiting for payment confirmation`,
+          );
           return order;
         } catch (err) {
           notify('error', 'Order failed', err instanceof ApiError ? `${err.code}: ${err.message}` : String(err));
@@ -512,31 +675,23 @@ export function TomatoProvider({ children }: { children: React.ReactNode }) {
       setCart([]);
       setCartOpen(false);
       pushTrackingEvent('status', { type: 'status', order_id: newOrder.id, status: 'PLACED', payment_status: 'PENDING' });
-      notify('success', 'Order placed', 'Trigger signed payment webhook, then accept in Restaurant tab');
+      notify('success', 'Order placed', 'Confirm it in the Restaurant tab.');
       return newOrder;
     },
-    [cart, cartTotal, mode, actors, activeCustomerId, activeRestaurantId, cartRestaurant, notify, pushTrackingEvent],
+    [cart, cartTotal, mode, actors, activeCustomerId, setActiveTab, notify, pushTrackingEvent],
   );
 
   const simulatePayment = useCallback(
-    async (orderId: string, amount: number, type: 'payment.succeeded' | 'payment.failed' = 'payment.succeeded') => {
+    async (orderId: string, type: 'payment.succeeded' | 'payment.failed' = 'payment.succeeded') => {
       if (mode === 'live') {
-        try {
-          const res = await tomatoApi.sendPaymentWebhook({ orderId, amount, type });
-          setOrders((prev) =>
-            prev.map((o) => (o.id === orderId ? { ...o, payment_status: res.payment_status as OrderDto['payment_status'] } : o)),
-          );
-          notify('success', 'Signed webhook accepted', `HMAC-SHA256 verified → ${res.payment_status}`);
-        } catch (err) {
-          notify('error', 'Webhook rejected', err instanceof Error ? err.message : String(err));
-        }
+        notify('error', 'Live payment unavailable', 'A payment provider must send the signed webhook; the browser cannot sign it.');
         return;
       }
 
       const nextPay = type === 'payment.succeeded' ? 'SUCCEEDED' : 'FAILED';
       setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, payment_status: nextPay } : o)));
-      pushTrackingEvent('payment', { type: 'payment', order_id: orderId, payment_status: nextPay, hmac_verified: true });
-      notify('success', 'Signed HMAC webhook processed', `Payment status: ${nextPay}`);
+      pushTrackingEvent('payment', { type: 'payment', order_id: orderId, payment_status: nextPay, simulated: true });
+      notify('success', 'Demo payment processed', `Payment status: ${nextPay}`);
     },
     [mode, notify, pushTrackingEvent],
   );
@@ -550,7 +705,10 @@ export function TomatoProvider({ children }: { children: React.ReactNode }) {
             : actorRole === 'rider'
               ? actors.riders.find((r) => r.id === activeRiderId) ?? actors.riders[0]
               : actors.customers.find((c) => c.id === activeCustomerId) ?? actors.customers[0];
-        if (!actor) return;
+        if (!isUuid(orderId) || !actor || !isUuid(actor.id)) {
+          notify('error', 'Live actor required', 'Provision backend actors in Ops before changing order status.');
+          return;
+        }
         try {
           const updated = await tomatoApi.updateOrderStatus(actor.token, orderId, toStatus);
           setOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
@@ -597,37 +755,28 @@ export function TomatoProvider({ children }: { children: React.ReactNode }) {
 
       // Demo async dispatch: when READY, create 30s offer for nearest rider
       if (toStatus === 'READY') {
-        const nearestRider = actors.riders[0];
-        if (nearestRider) {
-          const offer: OfferItem = {
-            offer_id: `off-${Math.random().toString(36).slice(2, 9)}`,
-            order_id: orderId,
-            expires_at: new Date(Date.now() + 30_000).toISOString(),
-            distance_km: 1.2,
-            is_batched: (riderActiveCounts[nearestRider.id] ?? 0) > 0,
-          };
-          window.setTimeout(() => {
-            setOffersByRider((prev) => ({
-              ...prev,
-              [nearestRider.id]: [offer, ...(prev[nearestRider.id] ?? [])],
-            }));
-            notify('info', 'Dispatch Offer Created', `30s offer sent to ${nearestRider.name ?? nearestRider.id}`);
-          }, 500);
-        }
+        const timer = window.setTimeout(() => {
+          demoOfferStartTimersRef.current.delete(timer);
+          createDemoOffer(orderId);
+        }, 500);
+        demoOfferStartTimersRef.current.add(timer);
       }
 
       pushTrackingEvent('status', { type: 'status', order_id: orderId, status: toStatus });
       notify('success', `Order → ${toStatus}`);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mode, actors, activeRestaurantId, activeRiderId, activeCustomerId, orders, notify, pushTrackingEvent, riderActiveCounts],
+    [mode, actors, activeRestaurantId, activeRiderId, activeCustomerId, orders, notify, pushTrackingEvent, riderActiveCounts, createDemoOffer],
   );
 
   const sendRiderPing = useCallback(
     async (riderId: string, loc: LatLng, speedKmh = 25) => {
       if (mode === 'live') {
         const rider = actors.riders.find((r) => r.id === riderId);
-        if (!rider) return;
+        if (!rider || !isUuid(rider.id)) {
+          notify('error', 'Live rider required', 'Provision backend rider actors in Ops before sending GPS pings.');
+          return;
+        }
         try {
           await tomatoApi.sendRiderLocation(rider.token, riderId, { ...loc, speed_kmh: speedKmh });
         } catch (err) {
@@ -657,7 +806,7 @@ export function TomatoProvider({ children }: { children: React.ReactNode }) {
     async (riderId: string) => {
       if (mode === 'demo') return;
       const rider = actors.riders.find((r) => r.id === riderId);
-      if (!rider) return;
+      if (!rider || !isUuid(rider.id)) return;
       try {
         const res = await tomatoApi.getRiderOffers(rider.token, riderId);
         setOffersByRider((prev) => ({ ...prev, [riderId]: res.offers }));
@@ -672,7 +821,10 @@ export function TomatoProvider({ children }: { children: React.ReactNode }) {
     async (riderId: string, offerId: string) => {
       if (mode === 'live') {
         const rider = actors.riders.find((r) => r.id === riderId);
-        if (!rider) return;
+        if (!rider || !isUuid(rider.id) || !isUuid(offerId)) {
+          notify('error', 'Live rider required', 'Provision backend rider actors in Ops before accepting offers.');
+          return;
+        }
         try {
           const res = await tomatoApi.acceptOffer(rider.token, riderId, offerId);
           setOrders((prev) => prev.map((o) => (o.id === res.order_id ? { ...o, ...res.order } : o)));
@@ -691,11 +843,15 @@ export function TomatoProvider({ children }: { children: React.ReactNode }) {
       const offer = (offersByRider[riderId] ?? []).find((f) => f.offer_id === offerId);
       if (!offer) return;
       if (offer.expires_at && Date.parse(offer.expires_at) <= Date.now()) {
+        const timer = demoOfferTimersRef.current.get(offerId);
+        if (timer !== undefined) window.clearTimeout(timer);
+        demoOfferTimersRef.current.delete(offerId);
         setOffersByRider((prev) => ({
           ...prev,
           [riderId]: (prev[riderId] ?? []).filter((f) => f.offer_id !== offerId),
         }));
-        notify('error', '409 OFFER_EXPIRED', '30s timeout passed — re-offering to next rider');
+        notify('error', '409 OFFER_EXPIRED', '30s timeout passed — offering to the next rider');
+        createDemoOffer(offer.order_id, [riderId]);
         return;
       }
       const cap = actors.riders.find((r) => r.id === riderId)?.capacity ?? 2;
@@ -704,6 +860,9 @@ export function TomatoProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      const timer = demoOfferTimersRef.current.get(offerId);
+      if (timer !== undefined) window.clearTimeout(timer);
+      demoOfferTimersRef.current.delete(offerId);
       const rLoc = riderLocations[riderId] ?? { ...CITY_CENTER, updated_at: new Date().toISOString(), online: true };
       setOffersByRider((prev) => ({
         ...prev,
@@ -725,14 +884,16 @@ export function TomatoProvider({ children }: { children: React.ReactNode }) {
       pushTrackingEvent('status', { type: 'status', event: 'order.assigned', order_id: offer.order_id, rider_id: riderId });
       notify('success', 'Offer accepted!', `Order ${offer.order_id} assigned to you`);
     },
-    [mode, actors.riders, offersByRider, riderActiveCounts, riderLocations, notify, pushTrackingEvent],
+    [mode, actors.riders, offersByRider, riderActiveCounts, riderLocations, notify, pushTrackingEvent, createDemoOffer],
   );
 
   const askSupport = useCallback(
     async (orderId: string, question: string): Promise<SupportResponse> => {
       if (mode === 'live') {
         const customer = actors.customers.find((c) => c.id === activeCustomerId) ?? actors.customers[0];
-        if (!customer) throw new Error('No customer actor available');
+        if (!customer || !isUuid(customer.id)) {
+          throw new Error('Provision a backend customer actor in Ops before contacting live support.');
+        }
         return tomatoApi.askSupport(customer.token, orderId, question);
       }
 
@@ -808,6 +969,7 @@ export function TomatoProvider({ children }: { children: React.ReactNode }) {
     searchQuery,
     setSearchQuery,
     actors,
+    restaurants,
     activeCustomerId,
     activeRestaurantId,
     activeRiderId,

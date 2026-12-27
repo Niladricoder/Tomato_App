@@ -10,14 +10,14 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { CATEGORIES, COLLECTIONS, RESTAURANTS } from '../data/catalog';
+import { CATEGORIES, COLLECTIONS } from '../data/catalog';
 import type { RestaurantCatalogItem } from '../types';
 import { useTomatoStore } from '../store/useTomatoStore';
 import { HeroSection } from './HeroSection';
 import { ScrollShiftBand } from './ScrollShiftBand';
 
 export function DiscoverView() {
-  const { searchQuery, addToCart, setCartOpen, setActiveRestaurantId, actors, mode } =
+  const { searchQuery, addToCart, setCartOpen, setActiveRestaurantId, restaurants, mode, setActiveTab } =
     useTomatoStore();
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [filterMode, setFilterMode] = useState<'all' | 'top-rated' | 'fast' | 'veg' | 'no-surge'>('all');
@@ -29,7 +29,7 @@ export function DiscoverView() {
   };
 
   const filteredRestaurants = useMemo(() => {
-    return RESTAURANTS.filter((r) => {
+    return restaurants.filter((r) => {
       if (selectedCategory !== 'all' && !r.cuisines.includes(selectedCategory)) return false;
       if (filterMode === 'top-rated' && r.rating < 4.6) return false;
       if (filterMode === 'fast' && r.deliveryMinutes > 24) return false;
@@ -44,15 +44,11 @@ export function DiscoverView() {
       }
       return true;
     });
-  }, [selectedCategory, filterMode, searchQuery]);
+  }, [restaurants, selectedCategory, filterMode, searchQuery]);
 
   const openRestaurantMenu = (r: RestaurantCatalogItem) => {
     setActiveRestaurant(r);
-    if (mode === 'demo') {
-      setActiveRestaurantId(r.id);
-    } else if (actors.restaurants[0]) {
-      setActiveRestaurantId(actors.restaurants[0].id);
-    }
+    setActiveRestaurantId(r.id);
   };
 
   return (
@@ -172,6 +168,19 @@ export function DiscoverView() {
               {filteredRestaurants.length} kitchens ready for sub-second rider dispatch
             </p>
           </div>
+
+          {mode === 'live' && restaurants.length === 0 && (
+            <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+              No live restaurants are linked to backend UUIDs yet.{' '}
+              <button
+                onClick={() => setActiveTab('ops')}
+                className="font-bold underline underline-offset-2"
+              >
+                Open Ops to provision test actors
+              </button>
+              .
+            </div>
+          )}
 
           <div className="no-scrollbar flex items-center gap-2 overflow-x-auto">
             {[
