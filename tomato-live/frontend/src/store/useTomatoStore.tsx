@@ -3,6 +3,7 @@ import type {
   ActiveTab,
   ActorBundle,
   CartItem,
+  DemoPaymentSession,
   DelaySummary,
   LatLng,
   MenuItem,
@@ -59,6 +60,7 @@ interface TomatoContextValue {
   riderActiveCounts: Record<string, number>;
 
   placeOrder: (deliveryLocation: LatLng, idempotencyKey: string) => Promise<OrderDto | null>;
+  createDemoPaymentSession: (orderId: string) => Promise<DemoPaymentSession>;
   simulatePayment: (orderId: string, type?: 'payment.succeeded' | 'payment.failed') => Promise<void>;
   transitionOrder: (orderId: string, toStatus: OrderStatus, actorRole: 'restaurant' | 'rider' | 'customer' | 'admin') => Promise<void>;
   sendRiderPing: (riderId: string, loc: LatLng, speedKmh?: number) => Promise<void>;
@@ -226,7 +228,24 @@ export function TomatoProvider({ children }: { children: React.ReactNode }) {
       const catalogItem = RESTAURANTS.find(
         (restaurant) => restaurant.name.toLowerCase() === actor.name?.toLowerCase(),
       );
-      return catalogItem ? [{ ...catalogItem, id: actor.id }] : [];
+      if (catalogItem) {
+        return [{ ...catalogItem, id: actor.id, location: actor.location ?? catalogItem.location }];
+      }
+      if (!actor.name || !actor.location) return [];
+      return [{
+        id: actor.id,
+        name: actor.name,
+        cuisines: [],
+        rating: 0,
+        reviewsCount: 0,
+        deliveryMinutes: 0,
+        priceForTwo: 0,
+        distanceKm: 0,
+        surgeMultiplier: 1,
+        location: actor.location,
+        image: RESTAURANTS[0].image,
+        menu: [],
+      }];
     });
   }, [mode, actors.restaurants]);
 
@@ -256,7 +275,7 @@ export function TomatoProvider({ children }: { children: React.ReactNode }) {
 
   const checkBackendHealth = useCallback(async () => {
     try {
-      await tomatoApi.health();
+      await tomatoApi.ready();
       setBackendOnline(true);
       return true;
     } catch {
@@ -314,7 +333,7 @@ export function TomatoProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void checkBackendHealth().then((online) => {
       if (online) {
-        notify('info', 'Backend is available', 'Choose Live API Mode and provision backend test actors before ordering.');
+        notify('info', 'Backend is ready', 'Choose Live API Mode, then provision test actors before ordering.');
       }
     });
   }, [checkBackendHealth, notify]);
@@ -696,6 +715,20 @@ export function TomatoProvider({ children }: { children: React.ReactNode }) {
     [mode, notify, pushTrackingEvent],
   );
 
+  const createDemoPaymentSession = useCallback(
+    async (orderId: string) => {
+      if (mode !== 'live') {
+        throw new Error('QR demo payment sessions are only available for Live API test orders.');
+      }
+      const customer = actors.customers.find((actor) => actor.id === activeCustomerId);
+      if (!customer) {
+        throw new Error('No live test customer is selected. Provision eval actors first.');
+      }
+      return tomatoApi.createDemoPaymentSession(customer.token, orderId);
+    },
+    [mode, actors.customers, activeCustomerId],
+  );
+
   const transitionOrder = useCallback(
     async (orderId: string, toStatus: OrderStatus, actorRole: 'restaurant' | 'rider' | 'customer' | 'admin') => {
       if (mode === 'live') {
@@ -995,6 +1028,7 @@ export function TomatoProvider({ children }: { children: React.ReactNode }) {
     riderLocations,
     riderActiveCounts,
     placeOrder,
+    createDemoPaymentSession,
     simulatePayment,
     transitionOrder,
     sendRiderPing,

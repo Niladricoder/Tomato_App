@@ -9,6 +9,7 @@ import { RestaurantPortal } from './components/RestaurantPortal';
 import { RiderConsole } from './components/RiderConsole';
 import { OpsConsole } from './components/OpsConsole';
 import { Footer } from './components/Footer';
+import { DemoPaymentPage } from './components/DemoPaymentPage';
 
 function ToastStack() {
   const { toasts, dismissToast } = useTomatoStore();
@@ -58,6 +59,11 @@ function ToastStack() {
 
 function AppShell() {
   const { activeTab } = useTomatoStore();
+  const demoPaymentToken = new URLSearchParams(window.location.search).get('demo-payment');
+  if (demoPaymentToken) {
+    return <DemoPaymentPage token={demoPaymentToken} />;
+  }
+
   return (
     <div className="min-h-screen bg-[#fafafa] text-ink">
       <Navbar />

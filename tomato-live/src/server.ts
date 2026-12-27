@@ -6,8 +6,8 @@ import { ZodError } from 'zod';
 
 import { getEnv } from './config/env.js';
 import { AppError, formatError } from './lib/errors.js';
-import { closePool } from './db/pool.js';
-import { closeRedis } from './redis/client.js';
+import { closePool, getPool } from './db/pool.js';
+import { closeRedis, getRedis } from './redis/client.js';
 import { startWorkerRuntime } from './modules/dispatch/worker.js';
 
 import { orderRoutes } from './modules/orders/orders.routes.js';
@@ -16,6 +16,8 @@ import { riderRoutes } from './modules/riders/riders.routes.js';
 import { trackingRoutes } from './modules/tracking/tracking.routes.js';
 import { supportRoutes } from './modules/support/support.routes.js';
 import { evalRoutes } from './modules/eval/eval.routes.js';
+import { authRoutes } from './modules/auth/auth.routes.js';
+import { adminRoutes } from './modules/admin/admin.routes.js';
 
 const env = getEnv();
 
@@ -90,8 +92,37 @@ app.setErrorHandler((err, req, reply) => {
 
 app.get('/health', async () => ({ status: 'ok' }));
 
+app.get('/ready', async (req, reply) => {
+  let postgres = 'ok';
+  let redis = 'ok';
+
+  try {
+    await getPool().query('SELECT 1 FROM users LIMIT 0');
+    await getPool().query('SELECT 1 FROM demo_payment_sessions LIMIT 0');
+  } catch (error) {
+    postgres = 'error';
+    req.log.warn({ err: error }, 'Readiness check failed for PostgreSQL or schema');
+  }
+
+  try {
+    await getRedis().ping();
+  } catch (error) {
+    redis = 'error';
+    req.log.warn({ err: error }, 'Readiness check failed for Redis');
+  }
+
+  const ready = postgres === 'ok' && redis === 'ok';
+  return reply.code(ready ? 200 : 503).send({
+    status: ready ? 'ok' : 'error',
+    postgres,
+    redis,
+  });
+});
+
 await app.register(orderRoutes);
 await app.register(riderRoutes);
+await app.register(authRoutes);
+await app.register(adminRoutes);
 await app.register(trackingRoutes);
 await app.register(supportRoutes);
 await app.register(evalRoutes);

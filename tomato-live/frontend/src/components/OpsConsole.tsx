@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Activity, AlertTriangle, Server, ShieldCheck, Users } from 'lucide-react';
 import { useTomatoStore } from '../store/useTomatoStore';
 
@@ -16,6 +17,7 @@ export function OpsConsole() {
     orders,
     notify,
   } = useTomatoStore();
+  const [provisioning, setProvisioning] = useState(false);
 
   const summary = getDelaySummary();
   const liveActorsReady =
@@ -63,6 +65,9 @@ export function OpsConsole() {
             <code className="rounded bg-neutral-100 px-1.5 py-0.5">http://localhost:3000</code> in dev).
           </p>
           <p className="mt-2 text-xs text-muted">
+            Live mode requires a ready PostgreSQL schema and Redis connection.
+          </p>
+          <p className="mt-2 text-xs text-muted">
             {mode === 'live' && liveActorsReady
               ? 'Backend actors are loaded. Test actor provisioning is for evaluation environments, not production user onboarding.'
               : 'Live ordering requires backend-issued UUIDs and tokens; demo actors are never sent to the API.'}
@@ -84,7 +89,7 @@ export function OpsConsole() {
                     setMode('live');
                     notify('success', 'Switched to Live API Mode');
                   } else {
-                    notify('error', 'Backend unreachable', 'Start docker compose up on port 3000 first');
+                    notify('error', 'Backend not ready', 'Start the API, Redis, and PostgreSQL; then apply the database migrations.');
                   }
                 });
               }}
@@ -100,7 +105,7 @@ export function OpsConsole() {
               onClick={() => void checkBackendHealth()}
               className="rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs font-semibold text-neutral-700 hover:border-tomato-400"
             >
-              Re-probe /health
+              Re-probe readiness
             </button>
           </div>
         </div>
@@ -110,7 +115,7 @@ export function OpsConsole() {
             <Users className="h-5 w-5 text-tomato-500" /> Eval Actors Hook
           </h2>
           <p className="mt-2 text-xs text-muted">
-            Test-only: calls <code className="rounded bg-neutral-100 px-1.5 py-0.5">POST /api/eval/actors</code> and seeds initial rider GPS pings into Redis GEO. Requires <code>ENABLE_EVAL_HOOKS=true</code>.
+            Creates temporary test actors and seeds rider GPS in Redis. Requires <code>ENABLE_EVAL_HOOKS=true</code>; not for real account setup.
           </p>
           <div className="mt-3 flex gap-4 text-xs font-semibold text-ink">
             <span>Customers: {actors.customers.length}</span>
@@ -118,10 +123,15 @@ export function OpsConsole() {
             <span>Riders: {actors.riders.length}</span>
           </div>
           <button
-            onClick={() => void provisionEvalActors({ riders: 4, restaurants: 6, customers: 2, capacity: 2 })}
-            className="mt-4 w-full rounded-xl bg-tomato-500 py-2.5 text-xs font-bold text-white shadow-float transition hover:bg-tomato-600"
+            disabled={provisioning || mode !== 'live'}
+            onClick={() => {
+              setProvisioning(true);
+              void provisionEvalActors({ riders: 4, restaurants: 6, customers: 2, capacity: 2 })
+                .finally(() => setProvisioning(false));
+            }}
+            className="mt-4 w-full rounded-xl bg-tomato-500 py-2.5 text-xs font-bold text-white shadow-float transition hover:bg-tomato-600 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Provision Test Actors (4 Riders, 6 Kitchens, 2 Customers)
+            {provisioning ? 'Provisioning…' : 'Provision Test Actors (4 Riders, 6 Kitchens, 2 Customers)'}
           </button>
         </div>
       </div>

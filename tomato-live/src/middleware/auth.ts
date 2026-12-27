@@ -7,6 +7,7 @@ import type { Role } from '../lib/state-machine.js';
 export interface AuthUser {
   sub: string;
   role: Role;
+  mustChangePassword?: boolean;
 }
 
 declare module 'fastify' {
@@ -19,7 +20,10 @@ const getSecretKey = () => new TextEncoder().encode(getEnv().JWT_SECRET);
 
 export async function signToken(user: AuthUser): Promise<string> {
   const env = getEnv();
-  return new SignJWT({ role: user.role })
+  return new SignJWT({
+    role: user.role,
+    must_change_password: user.mustChangePassword ?? false,
+  })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(user.sub)
     .setIssuedAt()
@@ -40,7 +44,11 @@ export async function verifyToken(token: string): Promise<AuthUser> {
     ) {
       throw new AppError(401, 'INVALID_TOKEN', 'Token payload is missing required claims');
     }
-    return { sub, role };
+    return {
+      sub,
+      role,
+      mustChangePassword: payload.must_change_password === true,
+    };
   } catch (err) {
     if (err instanceof AppError) throw err;
     throw new AppError(401, 'INVALID_TOKEN', 'Invalid or expired authentication token');
@@ -60,12 +68,29 @@ function extractBearerToken(req: FastifyRequest): string | null {
   return null;
 }
 
-export async function authenticate(req: FastifyRequest, _reply: FastifyReply): Promise<void> {
+async function authenticateRequest(
+  req: FastifyRequest,
+  allowPasswordChange: boolean,
+): Promise<void> {
   const token = extractBearerToken(req);
   if (!token) {
     throw new AppError(401, 'UNAUTHORIZED', 'Missing Authorization Bearer token');
   }
   req.user = await verifyToken(token);
+  if (req.user.mustChangePassword && !allowPasswordChange) {
+    throw new AppError(403, 'PASSWORD_CHANGE_REQUIRED', 'Change your temporary password before continuing');
+  }
+}
+
+export async function authenticate(req: FastifyRequest, _reply: FastifyReply): Promise<void> {
+  await authenticateRequest(req, false);
+}
+
+export async function authenticateForPasswordChange(
+  req: FastifyRequest,
+  _reply: FastifyReply,
+): Promise<void> {
+  await authenticateRequest(req, true);
 }
 
 export function requireRole(...roles: Role[]) {

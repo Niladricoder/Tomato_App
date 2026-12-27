@@ -258,17 +258,19 @@ export function CartDrawer() {
                     className="flex w-full items-center justify-center gap-2 rounded-xl bg-tomato-500 py-3 text-sm font-bold text-white shadow-float transition hover:bg-tomato-600 disabled:opacity-60"
                   >
                     <ShieldCheck className="h-4 w-4" />
-                    {mode === 'demo' ? 'Place Order & Pay (Demo)' : 'Place Order (Payment Pending)'}
+                    {mode === 'demo' ? 'Place Order & Pay (Demo)' : 'Place Order & Pay by QR (Demo)'}
                   </button>
 
                   <div className="flex gap-2">
-                    <button
-                      disabled={submitting}
-                      onClick={() => void handleCheckout(false)}
-                      className="flex-1 rounded-xl border border-neutral-300 bg-white py-2 text-xs font-bold text-neutral-700 transition hover:border-tomato-300 hover:text-tomato-600"
-                    >
-                      {mode === 'demo' ? 'Place Unpaid (Test)' : 'Place Order'}
-                    </button>
+                    {mode === 'demo' && (
+                      <button
+                        disabled={submitting}
+                        onClick={() => void handleCheckout(false)}
+                        className="flex-1 rounded-xl border border-neutral-300 bg-white py-2 text-xs font-bold text-neutral-700 transition hover:border-tomato-300 hover:text-tomato-600"
+                      >
+                        Place Unpaid (Test)
+                      </button>
+                    )}
                     <button
                       onClick={clearCart}
                       className="flex items-center justify-center rounded-xl border border-neutral-200 bg-white px-3 text-neutral-500 transition hover:text-red-600"

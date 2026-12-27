@@ -7,6 +7,7 @@ import {
   assertCanViewOrder,
   createOrder,
   getOrderById,
+  listOrdersForActor,
   transitionOrderStatus,
 } from './orders.service.js';
 
@@ -47,6 +48,12 @@ const uuidParamSchema = z.object({
 });
 
 export async function orderRoutes(app: FastifyInstance): Promise<void> {
+  app.get(
+    '/api/orders',
+    { preHandler: [authenticate] },
+    async (req) => listOrdersForActor(req.user!.sub, req.user!.role),
+  );
+
   app.post(
     '/api/orders',
     {

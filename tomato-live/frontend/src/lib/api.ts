@@ -1,15 +1,35 @@
 import type {
   ActorBundle,
+  DemoPaymentDetails,
+  DemoPaymentSession,
   DelaySummary,
   LatLng,
   OfferItem,
-  OrderDto,
   OrderItemInput,
   OrderStatus,
+  OrderDto,
   SupportResponse,
 } from '../types';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? '';
+const PUBLIC_APP_URL = (import.meta.env.VITE_PUBLIC_URL as string | undefined)?.trim();
+
+export function buildDemoPaymentUrl(token: string): URL {
+  const url = new URL(PUBLIC_APP_URL || window.location.href);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('demo-payment', token);
+  return url;
+}
+
+export function isLoopbackHostname(hostname: string): boolean {
+  const normalized = hostname.toLowerCase();
+  return normalized === 'localhost' ||
+    normalized.endsWith('.localhost') ||
+    normalized === '0.0.0.0' ||
+    normalized === '::1' ||
+    /^127(?:\.\d{1,3}){3}$/.test(normalized);
+}
 
 function resolveUrl(path: string): string {
   // In local Vite dev, relative paths hit the proxy cleanly; in production use VITE_API_URL if set.
@@ -28,12 +48,14 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (init?.body != null && !headers.has('content-type')) {
+    headers.set('content-type', 'application/json');
+  }
+
   const res = await fetch(resolveUrl(path), {
     ...init,
-    headers: {
-      'content-type': 'application/json',
-      ...(init?.headers ?? {}),
-    },
+    headers,
   });
   const text = await res.text();
   const data = text ? (JSON.parse(text) as unknown) : {};
@@ -64,6 +86,21 @@ export const tomatoApi = {
       method: 'POST',
       body: JSON.stringify(params),
     }),
+
+  createDemoPaymentSession: (customerToken: string, orderId: string) =>
+    request<DemoPaymentSession>(`/api/eval/orders/${orderId}/payment-session`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${customerToken}` },
+    }),
+
+  getDemoPaymentSession: (token: string) =>
+    request<DemoPaymentDetails>(`/api/eval/payment-sessions/${encodeURIComponent(token)}`),
+
+  confirmDemoPayment: (token: string) =>
+    request<{ order_id: string; payment_status: 'SUCCEEDED'; simulated: true }>(
+      `/api/eval/payment-sessions/${encodeURIComponent(token)}/pay`,
+      { method: 'POST' },
+    ),
 
   createOrder: (params: {
     token: string;

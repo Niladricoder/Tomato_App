@@ -34,6 +34,8 @@ const envSchema = z.object({
   JWT_TTL_SECONDS: numFromEnv(86400),
   WEBHOOK_SECRET: z.string().min(1).default('whsec_aiopen_r2_test'),
   WEBHOOK_TOLERANCE_SECONDS: numFromEnv(300),
+  ADMIN_BOOTSTRAP_EMAIL: z.string().default(''),
+  ADMIN_BOOTSTRAP_PASSWORD: z.string().default(''),
 
   ENABLE_EVAL_HOOKS: boolFromEnv(false),
 
@@ -57,6 +59,24 @@ const envSchema = z.object({
   GEMINI_API_KEY: z.string().optional().default(''),
   GEMINI_MODEL: z.string().default('gemini-3.5-flash-lite'),
 }).superRefine((env, ctx) => {
+  if (Boolean(env.ADMIN_BOOTSTRAP_EMAIL.trim()) !== Boolean(env.ADMIN_BOOTSTRAP_PASSWORD)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['ADMIN_BOOTSTRAP_PASSWORD'],
+      message: 'Set both ADMIN_BOOTSTRAP_EMAIL and ADMIN_BOOTSTRAP_PASSWORD, or leave both empty',
+    });
+  }
+  if (
+    env.ADMIN_BOOTSTRAP_EMAIL.trim() &&
+    !z.string().email().safeParse(env.ADMIN_BOOTSTRAP_EMAIL.trim()).success
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['ADMIN_BOOTSTRAP_EMAIL'],
+      message: 'ADMIN_BOOTSTRAP_EMAIL must be a valid email address',
+    });
+  }
+
   if (env.NODE_ENV !== 'production') return;
 
   if (

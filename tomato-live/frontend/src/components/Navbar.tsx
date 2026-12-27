@@ -21,7 +21,14 @@ const NAV_ITEMS: { id: ActiveTab; label: string; icon: typeof Compass }[] = [
 ];
 
 export function Navbar() {
-  const { activeTab, setActiveTab, cartCount, setCartOpen, mode, backendOnline } = useTomatoStore();
+  const {
+    activeTab,
+    setActiveTab,
+    cartCount,
+    setCartOpen,
+    mode,
+    backendOnline,
+  } = useTomatoStore();
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -119,24 +126,6 @@ export function Navbar() {
         {/* Right actions */}
         <div className="flex items-center gap-2">
           <button
-            onClick={() => setActiveTab('ops')}
-            className={`hidden items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[11px] font-semibold md:flex ${
-              mode === 'live' && backendOnline
-                ? 'bg-emerald-500/15 text-emerald-600'
-                : isOverlay
-                  ? 'bg-amber-400/20 text-amber-200 backdrop-blur'
-                  : 'bg-amber-50 text-amber-700'
-            }`}
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${
-                mode === 'live' && backendOnline ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
-              }`}
-            />
-            {mode === 'live' && backendOnline ? 'Live API' : 'Demo Mode'}
-          </button>
-
-          <button
             onClick={() => setCartOpen(true)}
             className={`relative flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition-transform active:scale-95 ${
               isOverlay
@@ -155,6 +144,23 @@ export function Navbar() {
                 {cartCount}
               </span>
             )}
+          </button>
+          <button
+            onClick={() => setActiveTab('ops')}
+            className={`hidden items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[11px] font-semibold md:flex ${
+              mode === 'live' && backendOnline
+                ? 'bg-emerald-500/15 text-emerald-600'
+                : isOverlay
+                  ? 'bg-amber-400/20 text-amber-200 backdrop-blur'
+                  : 'bg-amber-50 text-amber-700'
+            }`}
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                mode === 'live' && backendOnline ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
+              }`}
+            />
+            {mode === 'live' && backendOnline ? 'Live API' : 'Demo Mode'}
           </button>
         </div>
       </div>

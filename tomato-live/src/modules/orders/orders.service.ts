@@ -287,6 +287,31 @@ export async function getOrderById(orderId: string): Promise<OrderDto> {
   return mapOrderRow(row, riderLoc);
 }
 
+export async function listOrdersForActor(actorId: string, role: Role): Promise<OrderDto[]> {
+  const filters: Record<Role, { sql: string; values: string[] }> = {
+    customer: { sql: 'o.customer_id = $1', values: [actorId] },
+    restaurant: { sql: 'o.restaurant_id = $1', values: [actorId] },
+    rider: { sql: 'o.rider_id = $1', values: [actorId] },
+    admin: { sql: 'TRUE', values: [] },
+  };
+  const filter = filters[role];
+  const { rows } = await getPool().query<OrderDbRow>(
+    `SELECT o.*, r.lat AS rest_lat, r.lng AS rest_lng
+     FROM orders o
+     JOIN restaurants r ON r.id = o.restaurant_id
+     WHERE ${filter.sql}
+     ORDER BY o.placed_at DESC
+     LIMIT 100`,
+    filter.values,
+  );
+  return Promise.all(
+    rows.map(async (row) => {
+      const riderLoc = row.rider_id ? await getRiderLiveLocation(row.rider_id) : null;
+      return mapOrderRow(row, riderLoc);
+    }),
+  );
+}
+
 export function assertCanViewOrder(order: Pick<OrderDto, 'customer_id' | 'restaurant_id' | 'rider_id'>, userId: string, role: Role): void {
   if (role === 'admin') return;
   if (role === 'customer' && order.customer_id === userId) return;

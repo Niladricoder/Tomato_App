@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Clock,
   Flame,
+  Minus,
   Plus,
   Sparkles,
   Star,
@@ -17,7 +18,7 @@ import { HeroSection } from './HeroSection';
 import { ScrollShiftBand } from './ScrollShiftBand';
 
 export function DiscoverView() {
-  const { searchQuery, addToCart, setCartOpen, setActiveRestaurantId, restaurants, mode, setActiveTab } =
+  const { searchQuery, cart, addToCart, updateCartQty, setCartOpen, setActiveRestaurantId, restaurants, mode, setActiveTab } =
     useTomatoStore();
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [filterMode, setFilterMode] = useState<'all' | 'top-rated' | 'fast' | 'veg' | 'no-surge'>('all');
@@ -171,14 +172,16 @@ export function DiscoverView() {
 
           {mode === 'live' && restaurants.length === 0 && (
             <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-              No live restaurants are linked to backend UUIDs yet.{' '}
-              <button
-                onClick={() => setActiveTab('ops')}
-                className="font-bold underline underline-offset-2"
-              >
-                Open Ops to provision test actors
-              </button>
-              .
+              <>
+                No live restaurants are linked to backend UUIDs yet.{' '}
+                <button
+                  onClick={() => setActiveTab('ops')}
+                  className="font-bold underline underline-offset-2"
+                >
+                  Open Ops to provision test actors
+                </button>
+                .
+              </>
             </div>
           )}
 
@@ -234,7 +237,7 @@ export function DiscoverView() {
                 )}
                 <div className="absolute bottom-3 right-3 flex items-center gap-1 rounded-lg bg-white/95 px-2 py-1 text-[11px] font-bold text-ink shadow backdrop-blur">
                   <Clock className="h-3 w-3 text-tomato-500" />
-                  {r.deliveryMinutes} min
+                  {r.deliveryMinutes > 0 ? `${r.deliveryMinutes} min` : 'New'}
                 </div>
               </div>
 
@@ -244,13 +247,21 @@ export function DiscoverView() {
                     {r.name}
                   </h3>
                   <span className="flex shrink-0 items-center gap-0.5 rounded-lg bg-emerald-700 px-2 py-0.5 text-xs font-bold text-white">
-                    {r.rating.toFixed(1)} <Star className="h-3 w-3 fill-white" />
+                    {r.rating > 0 ? (
+                      <>
+                        {r.rating.toFixed(1)} <Star className="h-3 w-3 fill-white" />
+                      </>
+                    ) : (
+                      'New'
+                    )}
                   </span>
                 </div>
 
                 <div className="mt-1 flex items-center justify-between text-xs text-muted">
-                  <span className="truncate">{r.cuisines.join(', ')}</span>
-                  <span className="shrink-0 font-medium">₹{r.priceForTwo} for two</span>
+                  <span className="truncate">{r.cuisines.join(', ') || 'Menu setup pending'}</span>
+                  {r.priceForTwo > 0 && (
+                    <span className="shrink-0 font-medium">₹{r.priceForTwo} for two</span>
+                  )}
                 </div>
 
                 <div className="mt-3 flex items-center justify-between border-t border-neutral-100 pt-2.5 text-[11px] font-medium text-neutral-500">
@@ -314,11 +325,17 @@ export function DiscoverView() {
 
               {/* Menu items */}
               <div className="max-h-[calc(86vh-11rem)] space-y-4 overflow-y-auto p-5">
-                {activeRestaurant.menu.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-center justify-between gap-4 rounded-2xl border border-neutral-100 p-3 transition hover:border-tomato-200 hover:bg-tomato-50/30"
-                  >
+                {activeRestaurant.menu.length === 0 ? (
+                  <p className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-900">
+                    This restaurant account is active, but its menu has not been configured yet.
+                  </p>
+                ) : activeRestaurant.menu.map((item) => {
+                  const quantity = cart.find((cartItem) => cartItem.item.id === item.id)?.qty ?? 0;
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-4 rounded-2xl border border-neutral-100 p-3 transition hover:border-tomato-200 hover:bg-tomato-50/30"
+                    >
                     <div className="flex-1">
                       <div className="flex items-center gap-2">
                         <span
@@ -349,25 +366,48 @@ export function DiscoverView() {
                         alt={item.name}
                         className="h-24 w-24 rounded-xl object-cover shadow-sm"
                       />
-                      <button
-                        onClick={() => addToCart(activeRestaurant, item)}
-                        className="absolute -bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-lg border border-tomato-500 bg-white px-3 py-1 text-xs font-extrabold text-tomato-600 shadow transition hover:bg-tomato-500 hover:text-white"
-                      >
-                        <Plus className="h-3.5 w-3.5" /> ADD
-                      </button>
+                      {quantity > 0 ? (
+                        <div className="absolute -bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-tomato-500 bg-white px-2 py-1 text-xs font-extrabold text-tomato-600 shadow">
+                          <button
+                            aria-label={`Decrease ${item.name} quantity`}
+                            onClick={() => updateCartQty(item.id, -1)}
+                            type="button"
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <span aria-live="polite">{quantity}</span>
+                          <button
+                            aria-label={`Increase ${item.name} quantity`}
+                            onClick={() => updateCartQty(item.id, 1)}
+                            type="button"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => addToCart(activeRestaurant, item)}
+                          className="absolute -bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-lg border border-tomato-500 bg-white px-3 py-1 text-xs font-extrabold text-tomato-600 shadow transition hover:bg-tomato-500 hover:text-white"
+                        >
+                          <Plus className="h-3.5 w-3.5" /> ADD
+                        </button>
+                      )}
                     </div>
-                  </div>
-                ))}
+                    </div>
+                  );
+                })}
 
-                <button
-                  onClick={() => {
-                    setActiveRestaurant(null);
-                    setCartOpen(true);
-                  }}
-                  className="w-full rounded-xl bg-tomato-500 py-3 text-sm font-bold text-white shadow-float transition hover:bg-tomato-600"
-                >
-                  Open Cart &amp; Checkout →
-                </button>
+                {activeRestaurant.menu.length > 0 && (
+                  <button
+                    onClick={() => {
+                      setActiveRestaurant(null);
+                      setCartOpen(true);
+                    }}
+                    className="w-full rounded-xl bg-tomato-500 py-3 text-sm font-bold text-white shadow-float transition hover:bg-tomato-600"
+                  >
+                    Open Cart &amp; Checkout →
+                  </button>
+                )}
               </div>
             </motion.div>
           </motion.div>

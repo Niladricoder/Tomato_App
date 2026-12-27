@@ -7,8 +7,12 @@ CREATE TABLE IF NOT EXISTS users (
   name TEXT NOT NULL,
   email TEXT UNIQUE,
   password_hash TEXT,
+  must_change_password BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+ALTER TABLE users
+  ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS restaurants (
   id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -115,6 +119,18 @@ CREATE TABLE IF NOT EXISTS payment_events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_payment_events_order ON payment_events(order_id);
+
+CREATE TABLE IF NOT EXISTS demo_payment_sessions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  paid_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_demo_payment_sessions_order
+  ON demo_payment_sessions(order_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS outbox_events (
   id BIGSERIAL PRIMARY KEY,

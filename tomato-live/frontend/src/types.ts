@@ -53,6 +53,21 @@ export interface OrderDto {
   updated_at: string;
 }
 
+export interface DemoPaymentSession {
+  order_id: string;
+  amount: number;
+  token: string;
+  expires_at: string;
+}
+
+export interface DemoPaymentDetails {
+  order_id: string;
+  amount: number;
+  payment_status: PaymentStatus;
+  expired: boolean;
+  payable: boolean;
+}
+
 export interface RiderActor {
   id: string;
   token: string;
@@ -64,6 +79,7 @@ export interface SimpleActor {
   id: string;
   token: string;
   name?: string;
+  location?: LatLng;
 }
 
 export interface ActorBundle {

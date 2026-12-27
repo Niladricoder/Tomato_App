@@ -1,21 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { motion } from 'framer-motion';
+import { QRCodeSVG } from 'qrcode.react';
 import {
   Bot,
   CheckCircle2,
   Clock,
   CreditCard,
   MapPin,
+  QrCode,
   Radio,
   Send,
   ShieldCheck,
   Sparkles,
   Wrench,
 } from 'lucide-react';
+import { buildDemoPaymentUrl, isLoopbackHostname } from '../lib/api';
 import { useTomatoStore } from '../store/useTomatoStore';
 import { CITY_CENTER } from '../data/catalog';
-import type { OrderStatus, SupportResponse } from '../types';
+import type { DemoPaymentSession, OrderStatus, SupportResponse } from '../types';
 
 const STEPS: { status: OrderStatus; label: string }[] = [
   { status: 'PLACED', label: 'Placed' },
@@ -33,6 +36,7 @@ export function TrackingView() {
     setTrackedOrderId,
     trackingEvents,
     simulatePayment,
+    createDemoPaymentSession,
     askSupport,
     setActiveTab,
     mode,
@@ -49,9 +53,57 @@ export function TrackingView() {
 
   const [question, setQuestion] = useState('');
   const [supportLoading, setSupportLoading] = useState(false);
+  const [demoPaymentSession, setDemoPaymentSession] = useState<DemoPaymentSession | null>(null);
+  const [paymentSessionError, setPaymentSessionError] = useState('');
+  const [paymentSessionLoading, setPaymentSessionLoading] = useState(false);
   const [chatLog, setChatLog] = useState<
     { role: 'user' | 'assistant'; text: string; meta?: SupportResponse }[]
   >([]);
+
+  useEffect(() => {
+    setDemoPaymentSession(null);
+    setPaymentSessionError('');
+  }, [trackedOrder?.id]);
+
+  useEffect(() => {
+    if (
+      mode !== 'live' ||
+      !trackedOrder ||
+      trackedOrder.status !== 'PLACED' ||
+      trackedOrder.payment_status !== 'PENDING' ||
+      demoPaymentSession?.order_id === trackedOrder.id
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    setPaymentSessionLoading(true);
+    void createDemoPaymentSession(trackedOrder.id)
+      .then((session) => {
+        if (!cancelled) setDemoPaymentSession(session);
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) {
+          setPaymentSessionError(
+            cause instanceof Error ? cause.message : 'Could not create a demo payment QR.',
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setPaymentSessionLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    mode,
+    trackedOrder?.id,
+    trackedOrder?.status,
+    trackedOrder?.payment_status,
+    demoPaymentSession?.order_id,
+    createDemoPaymentSession,
+  ]);
 
   const restLoc =
     restaurants.find((r) => r.id === trackedOrder?.restaurant_id)?.location ?? CITY_CENTER;
@@ -173,6 +225,33 @@ export function TrackingView() {
     }
   };
 
+  const handleCreateDemoPaymentSession = async () => {
+    if (!trackedOrder) return;
+    setPaymentSessionError('');
+    setPaymentSessionLoading(true);
+    try {
+      setDemoPaymentSession(await createDemoPaymentSession(trackedOrder.id));
+    } catch (cause) {
+      setPaymentSessionError(
+        cause instanceof Error ? cause.message : 'Could not create a demo payment QR.',
+      );
+    } finally {
+      setPaymentSessionLoading(false);
+    }
+  };
+
+  const activeDemoPaymentSession =
+    trackedOrder && demoPaymentSession?.order_id === trackedOrder.id
+      ? demoPaymentSession
+      : null;
+  const demoPaymentLink = activeDemoPaymentSession
+    ? buildDemoPaymentUrl(activeDemoPaymentSession.token)
+    : null;
+  const demoPaymentUrl = demoPaymentLink?.toString() ?? null;
+  const demoPaymentLinkIsLocal = demoPaymentLink
+    ? isLoopbackHostname(demoPaymentLink.hostname)
+    : false;
+
   if (!trackedOrder) {
     return (
       <div className="mx-auto max-w-4xl px-4 pb-20 pt-28 text-center">
@@ -251,11 +330,57 @@ export function TrackingView() {
                 Simulate Successful Payment
               </button>
             )}
-            {mode === 'live' && trackedOrder.payment_status !== 'SUCCEEDED' && trackedOrder.status === 'PLACED' && (
-              <span className="rounded-xl bg-amber-400/15 px-4 py-2.5 text-xs text-amber-100">
-                Waiting for payment provider confirmation
-              </span>
+            {mode === 'live' && trackedOrder.payment_status === 'PENDING' && trackedOrder.status === 'PLACED' && (
+              <div className="flex flex-col items-center gap-2 rounded-2xl bg-white p-3 text-center text-ink shadow-lg">
+                {!activeDemoPaymentSession ? (
+                  <button
+                    disabled={paymentSessionLoading}
+                    onClick={() => void handleCreateDemoPaymentSession()}
+                    className="flex items-center gap-2 rounded-xl bg-tomato-500 px-4 py-2.5 text-xs font-bold text-white shadow-float transition hover:bg-tomato-600 disabled:cursor-wait disabled:opacity-60"
+                    type="button"
+                  >
+                    <QrCode className="h-4 w-4" />
+                    {paymentSessionLoading ? 'Preparing QR…' : 'Generate demo payment QR'}
+                  </button>
+                ) : (
+                  <>
+                    {demoPaymentUrl && (
+                      <QRCodeSVG value={demoPaymentUrl} size={176} level="M" includeMargin />
+                    )}
+                    <p className="text-xs font-bold">Scan to pay ₹{activeDemoPaymentSession.amount.toFixed(2)}</p>
+                    <p className="max-w-48 text-[10px] text-muted">
+                      Demo only—no money is transferred. Link expires in 5 minutes.
+                    </p>
+                    {demoPaymentLinkIsLocal && (
+                      <p className="max-w-56 text-[10px] text-amber-800" role="alert">
+                        This address only works on this computer. Set VITE_PUBLIC_URL in frontend/.env to your LAN URL, or open the app using that URL.
+                      </p>
+                    )}
+                    <button
+                      disabled={paymentSessionLoading}
+                      onClick={() => void handleCreateDemoPaymentSession()}
+                      className="text-[11px] font-semibold text-tomato-600 underline disabled:opacity-50"
+                      type="button"
+                    >
+                      {paymentSessionLoading ? 'Preparing…' : 'Generate a new QR'}
+                    </button>
+                  </>
+                )}
+                {paymentSessionError && (
+                  <p className="max-w-56 text-xs text-red-700" role="alert">{paymentSessionError}</p>
+                )}
+              </div>
             )}
+            {mode === 'live' &&
+              trackedOrder.payment_status === 'PENDING' &&
+              trackedOrder.status !== 'PLACED' && (
+                <div className="max-w-xs rounded-2xl bg-white p-3 text-center text-sm text-ink shadow-lg">
+                  <p className="font-bold">Demo QR payment unavailable</p>
+                  <p className="mt-1 text-xs text-muted">
+                    This order is {trackedOrder.status.toLowerCase()}. Place a new order to generate a payment QR.
+                  </p>
+                </div>
+              )}
           </div>
 
           {/* Stepper */}
